@@ -2,8 +2,16 @@ package conveyer
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
+)
+
+const undefined = "undefined"
+
+var (
+	errChanNotFound = errors.New("chan not found")
+	errClosed       = errors.New("conveyer closed")
 )
 
 type Conveyer struct {
@@ -83,4 +91,39 @@ func (c *Conveyer) RegisterSeparator(
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
 		return handler(ctx, inputChan, outputChans)
 	})
+}
+
+func (c *Conveyer) Send(input string, data string) error {
+	channel, ok := c.channels[input]
+	if !ok {
+		return errChanNotFound
+	}
+
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	if c.closed {
+		return errClosed
+	}
+
+	select {
+	case <-c.done:
+		return errClosed
+	case channel <- data:
+		return nil
+	}
+}
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	channel, ok := c.channels[output]
+	if !ok {
+		return "", errChanNotFound
+	}
+
+	data, ok := <-channel
+	if !ok {
+		return undefined, nil
+	}
+
+	return data, nil
 }
