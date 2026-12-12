@@ -52,3 +52,28 @@ func PrefixDecoratorFunc(
 		}
 	}
 }
+
+func SeparatorFunc(
+	ctx context.Context,
+	input chan string,
+	outputs []chan string,
+) error {
+	if len(outputs) == 0 {
+		return nil
+	}
+
+	index := 0
+
+	for {
+		data, ok := readValue(ctx, input)
+		if !ok {
+			return nil
+		}
+
+		if !sendValue(ctx, outputs[index], data) {
+			return nil
+		}
+
+		index = (index + 1) % len(outputs)
+	}
+}
