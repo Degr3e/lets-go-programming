@@ -12,6 +12,7 @@ const undefined = "undefined"
 var (
 	errChanNotFound = errors.New("chan not found")
 	errClosed       = errors.New("conveyer closed")
+	errAlreadyRun   = errors.New("conveyer already started")
 )
 
 type Conveyer struct {
@@ -126,4 +127,52 @@ func (c *Conveyer) Recv(output string) (string, error) {
 	}
 
 	return data, nil
+}
+
+func (c *Conveyer) Run(ctx context.Context) error {
+	if !c.started.CompareAndSwap(false, true) {
+		return errAlreadyRun
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	errChan := make(chan error, len(c.handlers))
+
+	var workers sync.WaitGroup
+
+	for _, handler := range c.handlers {
+		workers.Add(1)
+
+		go func() {
+			defer workers.Done()
+
+			if err := handler(runCtx); err != nil {
+				errChan <- err
+			}
+		}()
+	}
+
+	var runErr error
+
+	select {
+	case <-ctx.Done():
+	case runErr = <-errChan:
+	}
+
+	cancel()
+	close(c.done)
+	workers.Wait()
+	c.closeChannels()
+
+	return runErr
+}
+
+func (c *Conveyer) closeChannels() {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+
+	c.closed = true
+
+	for _, channel := range c.channels {
+		close(channel)
+	}
 }
